@@ -1,0 +1,12 @@
+{
+  "id": "vue-basics",
+  "title": "Vue 3 从入门到精通",
+  "description": "Composition API、Pinia、Vue Router、组件库开发",
+  "cover": "/series/vue-basics.jpg",
+  "order": ["composition-api"],
+  "meta": {
+    "difficulty": "beginner",
+    "estimatedHours": 10,
+    "prerequisites": ["javascript-es6", "html-css-fundamentals"]
+  }
+}

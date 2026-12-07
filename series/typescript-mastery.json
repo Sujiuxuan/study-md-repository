@@ -1,0 +1,12 @@
+{
+  "id": "typescript-mastery",
+  "title": "TypeScript 类型系统深度掌握",
+  "description": "从基础类型到高级类型体操，构建类型安全的应用",
+  "cover": "/series/typescript-mastery.jpg",
+  "order": ["typescript-advanced-types"],
+  "meta": {
+    "difficulty": "intermediate",
+    "estimatedHours": 15,
+    "prerequisites": ["javascript-es6"]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "algorithm-interview",
+  "title": "算法面试突击训练营",
+  "description": "LeetCode 热题精讲、核心算法模板、模拟面试实战",
+  "cover": "/series/algorithm-interview.jpg",
+  "order": ["leetcode-top100"],
+  "meta": {
+    "difficulty": "intermediate",
+    "estimatedHours": 30,
+    "prerequisites": ["data-structures-basics"]
+  }
+}

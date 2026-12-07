@@ -1,0 +1,785 @@
+---
+title: "Kubernetes 核心概念与实战"
+slug: "kubernetes-fundamentals"
+category: "devops/kubernetes"
+tags: ["kubernetes", "k8s", "orchestration", "devops", "container"]
+series: "devops-fundamentals"
+order: 2
+path: "backend-engineer"
+pathOrder: 4
+description: "Kubernetes 核心资源对象详解：Pod、Service、Deployment、ConfigMap、Ingress 等，从原理到生产实战"
+cover: "/covers/kubernetes-fundamentals.jpg"
+author: "xunmeng"
+date: "2026-02-01"
+updated: "2026-03-12"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# Kubernetes 核心概念与实战
+
+Kubernetes (K8s) 是容器编排的事实标准。本文系统讲解核心资源对象、架构原理、生产实战最佳实践。
+
+## 架构概览
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│                      Kubernetes 集群架构                            │
+├────────────────────────────────────────────────────────────────────┤
+│                                                                     │
+│  ┌─────────────────┐         ┌─────────────────────────────────┐  │
+│  │  Control Plane  │         │        Worker Nodes             │  │
+│  │  (Master)       │         │                                 │  │
+│  │                 │         │  ┌───────────────────────────┐  │  │
+│  │  ┌───────────┐  │         │  │         Node 1            │  │  │
+│  │  │ API Server│◄─┼─────────┼─►│  ┌─────┐ ┌─────┐ ┌─────┐  │  │  │
+│  │  └───────────┘  │         │  │  │Pod 1│ │Pod 2│ │Pod 3│  │  │  │
+│  │        ▲        │         │  │  └─────┘ └─────┘ └─────┘  │  │  │
+│  │        │        │         │  │  ┌─────┐ ┌─────┐         │  │  │
+│  │  ┌─────┴─────┐  │         │  │  │kubelet          │  │  │
+│  │  │ Scheduler │  │         │  │  │kube-proxy       │  │  │
+│  │  └───────────┘  │         │  │  │Container Runtime│  │  │
+│  │        ▲        │         │  │  └─────────────────┘  │  │  │
+│  │        │        │         │  └───────────────────────┘  │  │
+│  │  ┌─────┴─────┐  │         │  ┌───────────────────────┐  │  │
+│  │  │Controller │  │         │  │         Node 2        │  │  │
+│  │  │ Manager   │  │         │  │  (类似结构...)         │  │  │
+│  │  └───────────┘  │         │  └───────────────────────┘  │  │
+│  │        ▲        │         │           ...               │  │
+│  │        │        │         │                             │  │
+│  │  ┌─────┴─────┐  │         │                             │  │
+│  │  │  etcd     │  │         │                             │  │
+│  │  │(Key-Value)│  │         │                             │  │
+│  │  └───────────┘  │         │                             │  │
+│  └─────────────────┘         └─────────────────────────────┘  │
+│                                                                     │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+### 控制平面组件
+
+| 组件 | 职责 |
+|------|------|
+| **API Server** | 唯一入口，REST API，认证授权、准入控制 |
+| **Scheduler** | 根据资源、亲和性、污点调度 Pod 到节点 |
+| **Controller Manager** | 维护期望状态：Deployment、Service、Node 等控制器 |
+| **etcd** | 分布式键值存储，集群状态唯一数据源 |
+
+### 节点组件
+
+| 组件 | 职责 |
+|------|------|
+| **kubelet** | 与 API Server 通信，管理 Pod 生命周期 |
+| **kube-proxy** | 维护网络规则，实现 Service 负载均衡 |
+| **Container Runtime** | 运行容器：containerd、CRI-O、Docker |
+
+## 核心资源对象
+
+### 1. Pod - 最小调度单元
+
+```yaml
+# pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx-pod
+  labels:
+    app: nginx
+    version: "1.24"
+  annotations:
+    description: "Nginx 示例 Pod"
+spec:
+  # 重启策略：Always(默认) | OnFailure | Never
+  restartPolicy: Always
+  
+  # 容器列表
+  containers:
+  - name: nginx
+    image: nginx:1.24-alpine
+    ports:
+    - containerPort: 80
+      name: http
+    # 资源限制
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "100m"
+      limits:
+        memory: "128Mi"
+        cpu: "200m"
+    # 环境变量
+    env:
+    - name: NGINX_PORT
+      value: "80"
+    # 健康检查
+    livenessProbe:
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 30
+      periodSeconds: 10
+    readinessProbe:
+      httpGet:
+        path: /
+        port: 80
+      initialDelaySeconds: 5
+      periodSeconds: 5
+    # 生命周期钩子
+    lifecycle:
+      preStop:
+        exec:
+          command: ["/bin/sh", "-c", "sleep 10"]
+    # 卷挂载
+    volumeMounts:
+    - name: config
+      mountPath: /etc/nginx/conf.d
+  
+  # Init 容器（启动前运行，按顺序）
+  initContainers:
+  - name: init-config
+    image: busybox
+    command: ['sh', '-c', 'echo "init done"']
+    volumeMounts:
+    - name: config
+      mountPath: /etc/nginx/conf.d
+  
+  # 卷定义
+  volumes:
+  - name: config
+    configMap:
+      name: nginx-config
+  
+  # 调度约束
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+            - key: app
+              operator: In
+              values: [nginx]
+          topologyKey: kubernetes.io/hostname
+  
+  # 污点容忍
+  tolerations:
+  - key: "dedicated"
+    operator: "Equal"
+    value: "nginx"
+    effect: "NoSchedule"
+```
+
+#### Pod 生命周期
+
+```
+Pending → Running → Succeeded/Failed
+              │
+              ├─► CrashLoopBackOff (反复崩溃)
+              ├─► Completed (运行结束)
+              └─► Evicted (被驱逐)
+```
+
+### 2. Deployment - 声明式应用部署
+
+```yaml
+# deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-deployment
+  labels:
+    app: nginx
+spec:
+  replicas: 3
+  # 选择器：匹配 Pod 标签
+  selector:
+    matchLabels:
+      app: nginx
+  # Pod 模板
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.24-alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "100m"
+          limits:
+            memory: "128Mi"
+            cpu: "200m"
+  # 更新策略
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # 额外 Pod 数
+      maxUnavailable: 0  # 不可用 Pod 数
+  # 回滚版本保留
+  revisionHistoryLimit: 10
+  # 进度截止时间
+  progressDeadlineSeconds: 600
+```
+
+#### 滚动更新流程
+
+```
+v1 (3 replicas) → v2 (创建 1 个) → v2 (删除 1 个 v1) → v2 (创建 1 个) → v2 (删除 1 个 v1) → v2 (3 replicas)
+```
+
+#### 常用操作
+
+```bash
+# 创建/更新
+kubectl apply -f deployment.yaml
+
+# 查看状态
+kubectl rollout status deployment/nginx-deployment
+
+# 查看历史
+kubectl rollout history deployment/nginx-deployment
+
+# 回滚
+kubectl rollout undo deployment/nginx-deployment
+kubectl rollout undo deployment/nginx-deployment --to-revision=2
+
+# 暂停/恢复
+kubectl rollout pause deployment/nginx-deployment
+kubectl rollout resume deployment/nginx-deployment
+
+# 扩缩容
+kubectl scale deployment nginx-deployment --replicas=5
+```
+
+### 3. Service - 服务发现与负载均衡
+
+```yaml
+# service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-service
+  labels:
+    app: nginx
+spec:
+  # 类型：ClusterIP(默认) | NodePort | LoadBalancer | ExternalName
+  type: ClusterIP
+  # 选择器：匹配 Pod 标签
+  selector:
+    app: nginx
+  # 端口映射
+  ports:
+  - name: http
+    port: 80          # Service 端口
+    targetPort: 80    # Pod 端口
+    protocol: TCP
+  # 会话亲和性：None(默认) | ClientIP
+  sessionAffinity: None
+```
+
+#### Service 类型对比
+
+| 类型 | 访问方式 | 适用场景 |
+|------|---------|---------|
+| **ClusterIP** | 集群内 IP | 内部服务通信 |
+| **NodePort** | 节点 IP:Port | 开发测试、外部访问 |
+| **LoadBalancer** | 云厂商 LB | 生产环境外部访问 |
+| **ExternalName** | DNS CNAME | 外部服务别名 |
+
+#### Headless Service (无 ClusterIP)
+
+```yaml
+spec:
+  clusterIP: None  # 无 ClusterIP，直接返回 Pod IP
+  selector:
+    app: stateful-app
+```
+用于 **StatefulSet**、需要直接访问 Pod IP 的场景。
+
+### 4. ConfigMap & Secret - 配置管理
+
+```yaml
+# configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  # 键值对
+  APP_MODE: "production"
+  LOG_LEVEL: "info"
+  # 文件内容
+  nginx.conf: |
+    server {
+      listen 80;
+      server_name localhost;
+    }
+---
+# secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secret
+type: Opaque
+data:
+  # Base64 编码
+  DB_PASSWORD: cG9zdGdyZXM=  # echo -n 'postgres' | base64
+  API_KEY: YWJjZGVmZw==
+```
+
+#### 使用方式
+
+```yaml
+# Pod 中引用
+spec:
+  containers:
+  - name: app
+    envFrom:
+    - configMapRef:
+        name: app-config
+    - secretRef:
+        name: app-secret
+    env:
+    - name: CUSTOM_VAR
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: APP_MODE
+    volumeMounts:
+    - name: config
+      mountPath: /etc/config
+  volumes:
+  - name: config
+    configMap:
+      name: app-config
+      items:
+      - key: nginx.conf
+        path: nginx.conf
+```
+
+### 5. Ingress - 七层网关
+
+```yaml
+# ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app-ingress
+  annotations:
+    # Ingress Controller 特定配置
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - app.example.com
+    secretName: app-tls-secret
+  rules:
+  - host: app.example.com
+    http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: api-service
+            port:
+              number: 80
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web-service
+            port:
+              number: 80
+```
+
+### 6. StatefulSet - 有状态应用
+
+```yaml
+# statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres-headless  # Headless Service
+  replicas: 3
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports:
+        - containerPort: 5432
+        envFrom:
+        - secretRef:
+            name: postgres-secret
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+  # 卷声明模板（每个 Pod 独立 PVC）
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: fast-ssd
+      resources:
+        requests:
+          storage: 10Gi
+```
+
+#### StatefulSet 特性
+
+| 特性 | 说明 |
+|------|------|
+| **稳定网络标识** | `pod-name.service-name.namespace.svc.cluster.local` |
+| **稳定存储** | 每个 Pod 绑定独立 PVC，重调度保持数据 |
+| **有序部署/扩缩容** | 0→1→2 顺序启动，删除按逆序 |
+| **有序滚动更新** | 逐个更新，前一个 Ready 后更新下一个 |
+
+### 7. DaemonSet - 节点级守护进程
+
+```yaml
+# daemonset.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-collector
+spec:
+  selector:
+    matchLabels:
+      app: log-collector
+  template:
+    metadata:
+      labels:
+        app: log-collector
+    spec:
+      containers:
+      - name: fluentd
+        image: fluent/fluentd-kubernetes-daemonset:v1.16
+        volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+      volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+```
+
+### 8. Job / CronJob - 批处理任务
+
+```yaml
+# job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migration
+spec:
+  template:
+    spec:
+      containers:
+      - name: migrate
+        image: myapp:migrate
+        command: ["npm", "run", "migrate"]
+      restartPolicy: OnFailure
+  backoffLimit: 3  # 重试次数
+---
+# cronjob.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "0 2 * * *"  # 每天凌晨 2 点
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: backup
+            image: myapp:backup
+          restartPolicy: OnFailure
+```
+
+## 生产实战最佳实践
+
+### 1. 资源配额与限制
+
+```yaml
+# namespace-quota.yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: compute-quota
+  namespace: production
+spec:
+  hard:
+    requests.cpu: "10"
+    requests.memory: 20Gi
+    limits.cpu: "20"
+    limits.memory: 40Gi
+    persistentvolumeclaims: "10"
+    services.loadbalancers: "2"
+---
+# limit-range.yaml
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: production
+spec:
+  limits:
+  - default:
+      cpu: "500m"
+      memory: "1Gi"
+    defaultRequest:
+      cpu: "100m"
+      memory: "256Mi"
+    type: Container
+```
+
+### 2. 网络策略
+
+```yaml
+# network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-allow-web
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: web
+    ports:
+    - protocol: TCP
+      port: 8080
+```
+
+### 3. RBAC 权限控制
+
+```yaml
+# role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+  namespace: production
+rules:
+- apiGroups: ["", "apps"]
+  resources: ["pods", "deployments", "services", "configmaps", "secrets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+# rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: developer-binding
+  namespace: production
+subjects:
+- kind: User
+  name: alice
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer
+  apiGroup: rbac.authorization.k8s.io
+```
+
+### 4. 健康检查最佳实践
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /health/live
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: 8080
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+```
+
+| 探针 | 用途 | 失败后果 |
+|------|------|----------|
+| **liveness** | 判断容器是否存活 | 重启容器 |
+| **readiness** | 判断是否可接收流量 | 从 Service 移除 |
+| **startup** | 判断启动完成 | 启动期不执行 liveness |
+
+### 5. 滚动更新最佳实践
+
+```yaml
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%      # 允许超出期望 25%
+      maxUnavailable: 0  # 保证零停机
+  minReadySeconds: 10    # Pod Ready 后等待 10s 才算可用
+  progressDeadlineSeconds: 600
+```
+
+### 6. Pod 拓扑分布约束
+
+```yaml
+spec:
+  topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nginx
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nginx
+```
+
+## 常用 kubectl 命令
+
+### 资源管理
+```bash
+# 创建/更新/删除
+kubectl apply -f deployment.yaml
+kubectl delete -f deployment.yaml
+kubectl delete deployment nginx
+
+# 查看
+kubectl get pods -n production -o wide
+kubectl get deploy,svc,ingress -n production
+kubectl describe pod nginx-xxx -n production
+kubectl explain deployment.spec.replicas
+
+# 编辑
+kubectl edit deployment nginx -n production
+kubectl patch deployment nginx -p '{"spec":{"replicas":5}}' -n production
+```
+
+### 调试排查
+```bash
+# 日志
+kubectl logs -f nginx-xxx -n production --tail=100
+kubectl logs nginx-xxx -c nginx -n production --previous
+
+# 进入容器
+kubectl exec -it nginx-xxx -n production -- sh
+kubectl exec -it nginx-xxx -n production -c nginx -- bash
+
+# 端口转发
+kubectl port-forward svc/nginx-service 8080:80 -n production
+kubectl port-forward pod/nginx-xxx 8080:80 -n production
+
+# 复制文件
+kubectl cp nginx-xxx:/app/logs ./logs -n production
+```
+
+### 集群信息
+```bash
+kubectl cluster-info
+kubectl version
+kubectl get nodes -o wide
+kubectl top nodes
+kubectl top pods -n production
+kubectl api-resources
+kubectl api-versions
+```
+
+## Helm 包管理
+
+### Chart 结构
+```
+myapp/
+├── Chart.yaml          # 元数据
+├── values.yaml         # 默认值
+├── values-prod.yaml    # 生产环境值
+├── templates/
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   ├── ingress.yaml
+│   ├── configmap.yaml
+│   ├── secret.yaml
+│   ├── _helpers.tpl    # 模板函数
+│   └── NOTES.txt       # 安装后提示
+└── charts/             # 依赖 Chart
+```
+
+### 常用命令
+```bash
+# 创建 Chart
+helm create myapp
+
+# 安装/升级/卸载
+helm install myapp ./myapp -n production --create-namespace
+helm upgrade myapp ./myapp -n production -f values-prod.yaml
+helm uninstall myapp -n production
+
+# 模板渲染预览
+helm template myapp ./myapp -f values-prod.yaml
+
+# 列出/状态/历史
+helm list -n production
+helm status myapp -n production
+helm history myapp -n production
+helm rollback myapp 2 -n production
+```
+
+## 总结
+
+Kubernetes 核心技能清单：
+
+- [ ] 理解架构：Control Plane、Worker Node、etcd
+- [ ] 掌握核心资源：Pod、Deployment、Service、ConfigMap、Secret、Ingress、StatefulSet
+- [ ] 编写生产级 YAML：资源限制、健康检查、滚动更新、亲和性
+- [ ] 熟练 kubectl：增删改查、调试、日志、端口转发
+- [ ] 理解网络：Service 类型、Ingress、NetworkPolicy、DNS
+- [ ] 存储管理：PV/PVC、StorageClass、VolumeSnapshot
+- [ ] 安全实践：RBAC、NetworkPolicy、PodSecurityPolicy、Secrets 加密
+- [ ] 运维能力：监控、日志、备份、升级、故障恢复
+- [ ] Helm 使用：Chart 开发、依赖管理、环境隔离
+
+---
+
+> 💡 **核心原则**：**声明式 API、控制器模式、最终一致性**。描述期望状态，Kubernetes 负责收敛。
+
+## 下一步学习
+
+1. **Kubernetes 进阶** - Operator 开发、CRD、Admission Webhook
+2. **服务网格** - Istio/Linkerd 流量管理、可观测性、安全
+3. **GitOps** - ArgoCD/Flux 持续部署、应用同步
+4. **多集群管理** - Cluster API、Karmada、KubeFed
+5. **成本优化** - 资源回收、Spot 实例、自动扩缩容、FinOps

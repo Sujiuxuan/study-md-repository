@@ -1,0 +1,659 @@
+---
+title: "React Hooks 深度解析"
+slug: "hooks-deep-dive"
+category: "frontend/react"
+tags: ["react", "hooks", "useState", "useEffect", "useContext", "useReducer", "custom-hooks"]
+series: "react-basics"
+order: 2
+path: "frontend-engineer"
+pathOrder: 4
+description: "深入理解 useState、useEffect、useContext、useReducer 等核心 Hooks 的工作原理、常见陷阱与最佳实践"
+cover: "/covers/react-hooks-deep-dive.jpg"
+author: "xunmeng"
+date: "2026-02-10"
+updated: "2026-03-25"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# React Hooks 深度解析
+
+Hooks 是 React 16.8 引入的特性，让你在不编写类组件的情况下使用 state 和其他 React 特性。本文深入剖析核心 Hooks 的实现原理、常见陷阱与最佳实践。
+
+## Hooks 设计动机
+
+React 团队引入 Hooks 主要解决以下问题：
+
+1. **组件间复用状态逻辑困难**：Render Props 和 HOC 导致组件嵌套地狱
+2. **复杂组件难以理解**：生命周期函数混杂不相关逻辑
+3. **类组件令人困惑**：`this` 绑定、生命周期、性能优化等概念负担重
+
+Hooks 让你**将组件内部的相关逻辑拆分为更小的函数**，而非基于生命周期强行分割。
+
+## useState - 状态管理
+
+### 基础用法
+
+```jsx
+const [state, setState] = useState(initialValue);
+```
+
+### 惰性初始化
+
+初始值计算昂贵时，传入函数避免每次渲染都执行：
+
+```jsx
+// ❌ 每次渲染都执行 expensiveComputation()
+const [data, setData] = useState(expensiveComputation());
+
+// ✅ 仅首次渲染执行
+const [data, setData] = useState(() => expensiveComputation());
+```
+
+### 函数式更新
+
+新状态依赖旧状态时，必须使用函数式更新：
+
+```jsx
+// ❌ 可能读取到过期的 count
+setCount(count + 1);
+setCount(count + 1); // 只加 1！
+
+// ✅ 正确：基于最新状态计算
+setCount(prev => prev + 1);
+setCount(prev => prev + 1); // 正确加 2
+```
+
+### 状态合并 vs 替换
+
+`useState` **不自动合并**对象状态（不同于 `this.setState`）：
+
+```jsx
+const [user, setUser] = useState({ name: '', age: 0, email: '' });
+
+// ❌ 丢失 age 和 email
+setUser({ name: '张三' });
+
+// ✅ 手动合并
+setUser(prev => ({ ...prev, name: '张三' }));
+
+// 或拆分为多个 useState
+const [name, setName] = useState('');
+const [age, setAge] = useState(0);
+const [email, setEmail] = useState('');
+```
+
+## useEffect - 副作用处理
+
+### 执行时机
+
+```
+渲染完成 → 浏览器绘制 → useEffect 回调执行
+```
+
+这意味着 `useEffect` **不会阻塞 UI 绘制**，适合数据获取、订阅、DOM 操作等。
+
+### 依赖数组深度解析
+
+```jsx
+useEffect(() => {
+  // 副作用逻辑
+  return () => {
+    // 清理函数（可选）
+  };
+}, [dep1, dep2]); // 依赖数组
+```
+
+| 依赖数组 | 执行时机 |
+|---------|---------|
+| 无 | 每次渲染后 |
+| `[]` | 仅挂载时 |
+| `[a, b]` | `a` 或 `b` 变化时 |
+
+### 常见陷阱与解决方案
+
+#### 陷阱 1：Stale Closure（过期闭包）
+
+```jsx
+function Counter() {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      console.log(count); // 永远打印 0！
+    }, 1000);
+    return () => clearInterval(id);
+  }, []); // 空依赖数组捕获了初始 count
+
+  return <div>{count}</div>;
+}
+```
+
+**解决方案**：
+
+```jsx
+// 方案 1：加入依赖（每秒重新创建 interval）
+useEffect(() => {
+  const id = setInterval(() => console.log(count), 1000);
+  return () => clearInterval(id);
+}, [count]);
+
+// 方案 2：函数式更新 + ref 保存最新值
+const countRef = useRef(count);
+countRef.current = count;
+
+useEffect(() => {
+  const id = setInterval(() => console.log(countRef.current), 1000);
+  return () => clearInterval(id);
+}, []);
+
+// 方案 3：使用 useReducer 避免闭包问题
+```
+
+#### 陷阱 2：对象/数组依赖导致无限循环
+
+```jsx
+// ❌ 每次渲染创建新对象，触发无限 effect
+useEffect(() => {
+  fetchData(options);
+}, [options]); // options = { page: 1, size: 10 }
+
+// ✅ 方案 1：基本类型依赖
+useEffect(() => {
+  fetchData({ page: 1, size: 10 });
+}, []); // 无依赖，仅挂载时
+
+// ✅ 方案 2：useMemo 稳定引用
+const options = useMemo(() => ({ page: 1, size: 10 }), []);
+
+// ✅ 方案 3：拆分为基本类型
+useEffect(() => {
+  fetchData(page, size);
+}, [page, size]);
+```
+
+#### 陷阱 3：清理函数时机误解
+
+```jsx
+useEffect(() => {
+  const subscription = subscribe(id, handleChange);
+  
+  // 清理函数在以下时机执行：
+  // 1. 组件卸载前
+  // 2. 依赖变化前（重新执行 effect 前）
+  return () => subscription.unsubscribe();
+}, [id]);
+```
+
+### 竞态条件处理
+
+异步请求可能乱序返回，需取消过期请求：
+
+```jsx
+function SearchResults({ query }) {
+  const [results, setResults] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchData() {
+      const data = await api.search(query);
+      if (!cancelled) setResults(data);
+    }
+
+    fetchData();
+
+    return () => {
+      cancelled = true; // 标记过期
+    };
+  }, [query]);
+
+  return <ul>{results.map(r => <li key={r.id}>{r.title}</li>)}</ul>;
+}
+```
+
+> **现代替代方案**：使用 [TanStack Query](https://tanstack.com/query) 自动处理缓存、去重、竞态条件。
+
+## useContext - 跨层级传递
+
+### 基础用法
+
+```jsx
+const ThemeContext = createContext(defaultValue);
+
+function App() {
+  return (
+    <ThemeContext.Provider value={theme}>
+      <Toolbar />
+    </ThemeContext.Provider>
+  );
+}
+
+function ThemedButton() {
+  const theme = useContext(ThemeContext);
+  return <button className={theme}>按钮</button>;
+}
+```
+
+### 性能优化：拆分 Context
+
+```jsx
+// ❌ 单一大 Context，任何值变化触发所有消费者重渲染
+const AppContext = createContext({ user, theme, locale, notifications });
+
+// ✅ 拆分为多个细粒度 Context
+const UserContext = createContext(null);
+const ThemeContext = createContext('light');
+const LocaleContext = createContext('zh-CN');
+const NotificationContext = createContext([]);
+```
+
+### 避免不必要的重渲染
+
+```jsx
+function ThemeProvider({ children }) {
+  const [theme, setTheme] = useState('light');
+  
+  // 使用 useMemo 稳定 value 引用
+  const value = useMemo(() => ({ theme, setTheme }), [theme]);
+  
+  return (
+    <ThemeContext.Provider value={value}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+```
+
+## useReducer - 复杂状态逻辑
+
+当 state 逻辑复杂、多子值、或下一个 state 依赖前一个时，用 `useReducer`：
+
+```jsx
+const initialState = { count: 0, step: 1 };
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'increment':
+      return { ...state, count: state.count + state.step };
+    case 'decrement':
+      return { ...state, count: state.count - state.step };
+    case 'setStep':
+      return { ...state, step: action.payload };
+    case 'reset':
+      return initialState;
+    default:
+      throw new Error(`Unknown action: ${action.type}`);
+  }
+}
+
+function Counter() {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  
+  return (
+    <div>
+      <p>Count: {state.count}</p>
+      <input 
+        value={state.step} 
+        onChange={e => dispatch({ type: 'setStep', payload: Number(e.target.value) })} 
+      />
+      <button onClick={() => dispatch({ type: 'increment' })}>+</button>
+      <button onClick={() => dispatch({ type: 'decrement' })}>-</button>
+      <button onClick={() => dispatch({ type: 'reset' })}>Reset</button>
+    </div>
+  );
+}
+```
+
+### useReducer vs useState
+
+| 场景 | 推荐 |
+|------|------|
+| 简单独立值 | `useState` |
+| 多个相关值 | `useReducer` |
+| 复杂更新逻辑 | `useReducer` |
+| 需要基于前值计算 | `useReducer` |
+| 可预测状态转换 | `useReducer` |
+| 测试便利性 | `useReducer` |
+
+## useRef - 可变引用
+
+`useRef` 返回可变 ref 对象，`.current` 属性修改**不触发重渲染**：
+
+```jsx
+function TextInputWithFocusButton() {
+  const inputRef = useRef(null);
+  
+  const handleClick = () => {
+    inputRef.current.focus(); // 直接操作 DOM
+  };
+  
+  return (
+    <>
+      <input ref={inputRef} type="text" />
+      <button onClick={handleClick}>聚焦输入框</button>
+    </>
+  );
+}
+```
+
+### useRef 保存任意值
+
+```jsx
+function Timer() {
+  const intervalRef = useRef(null);
+  const [seconds, setSeconds] = useState(0);
+  
+  const start = () => {
+    intervalRef.current = setInterval(() => setSeconds(s => s + 1), 1000);
+  };
+  
+  const stop = () => {
+    clearInterval(intervalRef.current);
+  };
+  
+  return <div>{seconds}秒</div>;
+}
+```
+
+### useRef vs useState
+
+| 特性 | `useState` | `useRef` |
+|------|-----------|----------|
+| 修改触发渲染 | ✅ | ❌ |
+| 持久化跨渲染 | ✅ | ✅ |
+| 适用场景 | UI 状态 | DOM 引用、定时器、任意可变值 |
+
+## useMemo / useCallback - 性能优化
+
+### useMemo - 缓存计算结果
+
+```jsx
+function ExpensiveComponent({ items, filter }) {
+  // 仅当依赖变化时重新计算
+  const filteredItems = useMemo(() => 
+    items.filter(item => item.name.includes(filter))
+      .sort((a, b) => a.price - b.price),
+    [items, filter]
+  );
+  
+  return <ItemList items={filteredItems} />;
+}
+```
+
+### useCallback - 缓存回调函数
+
+```jsx
+function Parent() {
+  const [count, setCount] = useState(0);
+  
+  // ❌ 每次渲染创建新函数，导致 Child 重渲染
+  // const handleClick = (id) => console.log(id);
+  
+  // ✅ 稳定引用
+  const handleClick = useCallback((id) => {
+    console.log('Item clicked:', id);
+  }, []); // 无依赖 = 永远同一函数
+  
+  // 依赖外部状态时
+  const handleSubmit = useCallback((data) => {
+    api.save(data, count); // 依赖 count
+  }, [count]);
+  
+  return <Child onItemClick={handleClick} count={count} />;
+}
+
+// Child 需配合 memo 使用
+const Child = memo(({ onItemClick, count }) => {
+  console.log('Child rendered');
+  return <button onClick={() => onItemClick(1)}>Click me</button>;
+});
+```
+
+### 何时使用 / 不使用
+
+| ✅ 使用场景 | ❌ 避免场景 |
+|-----------|------------|
+| 传递给 `memo` 组件的回调 | 简单组件、无性能问题 |
+| 昂贵计算缓存 | 简单计算（开销大于收益） |
+| `useEffect` 依赖项 | 过早优化 |
+| 稳定引用避免无限循环 | 状态本身就稳定 |
+
+> **原则**：先写正确、清晰的代码，**测量后再优化**。React 18 的自动批处理已减少许多手动优化需求。
+
+## 自定义 Hooks - 逻辑复用
+
+自定义 Hook 是以 `use` 开头的函数，内部调用其他 Hooks：
+
+### 示例 1：useLocalStorage
+
+```jsx
+function useLocalStorage(key, initialValue) {
+  const [storedValue, setStoredValue] = useState(() => {
+    if (typeof window === 'undefined') return initialValue;
+    try {
+      const item = window.localStorage.getItem(key);
+      return item ? JSON.parse(item) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
+  
+  const setValue = (value) => {
+    try {
+      const valueToStore = value instanceof Function ? value(storedValue) : value;
+      setStoredValue(valueToStore);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(key, JSON.stringify(valueToStore));
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  };
+  
+  return [storedValue, setValue];
+}
+```
+
+### 示例 2：useFetch
+
+```jsx
+function useFetch(url, options = {}) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  
+  useEffect(() => {
+    let cancelled = false;
+    
+    async function fetchData() {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await fetch(url, options);
+        if (!response.ok) throw new Error(response.statusText);
+        const result = await response.json();
+        if (!cancelled) setData(result);
+      } catch (err) {
+        if (!cancelled) setError(err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    
+    fetchData();
+    return () => { cancelled = true; };
+  }, [url]);
+  
+  return { data, loading, error };
+}
+```
+
+### 示例 3：useDebounce
+
+```jsx
+function useDebounce(value, delay) {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+  
+  useEffect(() => {
+    const handler = setTimeout(() => setDebouncedValue(value), delay);
+    return () => clearTimeout(handler);
+  }, [value, delay]);
+  
+  return debouncedValue;
+}
+
+// 使用：搜索输入防抖
+function Search() {
+  const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounce(query, 300);
+  
+  const { data } = useFetch(`/api/search?q=${debouncedQuery}`);
+  
+  return <input value={query} onChange={e => setQuery(e.target.value)} />;
+}
+```
+
+### 示例 4：useIntersectionObserver
+
+```jsx
+function useIntersectionObserver(options = {}) {
+  const [isIntersecting, setIsIntersecting] = useState(false);
+  const ref = useRef(null);
+  
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsIntersecting(entry.isIntersecting);
+    }, options);
+    
+    if (ref.current) observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [options]);
+  
+  return [ref, isIntersecting];
+}
+
+// 使用：图片懒加载、无限滚动
+function LazyImage({ src }) {
+  const [ref, visible] = useIntersectionObserver({ rootMargin: '100px' });
+  return visible ? <img ref={ref} src={src} alt="" /> : <div>加载中...</div>;
+}
+```
+
+## Hooks 规则 (ESLint 插件强制)
+
+1. **只在顶层调用**：不要在循环、条件、嵌套函数中调用
+2. **只在 React 函数中调用**：组件、自定义 Hook
+3. **命名以 `use` 开头**：让 ESLint 能识别并检查
+
+```jsx
+// ❌ 错误：条件调用
+if (condition) {
+  useEffect(() => {}, []);
+}
+
+// ✅ 正确：条件在 effect 内部
+useEffect(() => {
+  if (condition) { /* ... */ }
+}, []);
+
+// ❌ 错误：普通函数中调用
+function handleClick() {
+  useState(0);
+}
+
+// ✅ 正确：自定义 Hook
+function useCustomHook() {
+  useState(0);
+}
+```
+
+## 进阶模式
+
+### 组合多个 Hooks
+
+```jsx
+function useForm(initialValues) {
+  const [values, setValues] = useState(initialValues);
+  const [errors, setErrors] = useState({});
+  const [touched, setTouched] = useState({});
+  
+  const handleChange = (name, value) => {
+    setValues(prev => ({ ...prev, [name]: value }));
+  };
+  
+  const handleBlur = (name) => {
+    setTouched(prev => ({ ...prev, [name]: true }));
+  };
+  
+  const validate = useCallback(() => {
+    // 验证逻辑
+    return Object.keys(errors).length === 0;
+  }, [errors]);
+  
+  return { values, errors, touched, handleChange, handleBlur, validate };
+}
+```
+
+### 受控 vs 非受控组件模式
+
+```jsx
+// 受控：完全由 React 管理
+function ControlledInput({ value, onChange }) {
+  return <input value={value} onChange={onChange} />;
+}
+
+// 非受控：内部管理状态，暴露 ref
+function UncontrolledInput({ defaultValue, onChange }) {
+  const [value, setValue] = useState(defaultValue);
+  const ref = useRef(null);
+  
+  useImperativeHandle(ref, () => ({
+    focus: () => ref.current?.focus(),
+    getValue: () => value,
+  }));
+  
+  return <input 
+    value={value} 
+    onChange={e => { setValue(e.target.value); onChange?.(e); }} 
+  />;
+}
+```
+
+## 总结：Hooks 选择指南
+
+```
+需要状态？
+├─ 简单值 → useState
+├─ 复杂对象/多值 → useReducer
+└─ 不触发渲染的可变值 → useRef
+
+需要副作用？
+├─ 数据获取/订阅 → useEffect
+├─ DOM 测量/布局 → useLayoutEffect (同步，阻塞绘制)
+└─ 清理订阅 → useEffect 返回函数
+
+需要性能优化？
+├─ 缓存计算 → useMemo
+├─ 稳定回调 → useCallback
+└─ 避免重渲染 → React.memo + useMemo/useCallback
+
+需要跨层级数据？
+└─ Context + useContext
+
+需要复用逻辑？
+└─ 自定义 Hook (useXxx)
+```
+
+## 下一步学习
+
+1. **React 性能优化实战** - `memo`、`useMemo`、`useCallback`、虚拟列表
+2. **React 组件设计模式** - 复合组件、Render Props、Slot 模式
+3. **状态管理库对比** - Zustand、Jotai、Redux Toolkit、TanStack Query
+4. **React 18 新特性** - 并发模式、`useTransition`、`useDeferredValue`
+
+---
+
+> 💡 **核心原则**：Hooks 让你**按逻辑关注点组织代码**，而非按生命周期。善用自定义 Hook 封装复用逻辑，保持组件简洁。

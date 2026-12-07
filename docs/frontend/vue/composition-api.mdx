@@ -1,0 +1,636 @@
+---
+title: "Vue 3 Composition API 实战"
+slug: "composition-api"
+category: "frontend/vue"
+tags: ["vue", "composition-api", "typescript", "reactivity"]
+series: "vue-basics"
+order: 1
+description: "从 Options API 迁移到 Composition API 的完整指南，掌握响应式系统、组合式函数、TypeScript 集成最佳实践"
+cover: "/covers/vue-composition-api.jpg"
+author: "xunmeng"
+date: "2026-01-20"
+updated: "2026-02-15"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# Vue 3 Composition API 实战
+
+Composition API 是 Vue 3 引入的核心特性，提供了更灵活的逻辑组织方式，更好的 TypeScript 支持，以及更强的逻辑复用能力。
+
+## 为什么选择 Composition API
+
+### Options API 的局限
+
+```vue
+<!-- Options API: 逻辑分散在不同选项中 -->
+<script>
+export default {
+  data() {
+    return { count: 0, user: null, posts: [] };
+  },
+  computed: {
+    doubleCount() { return this.count * 2; },
+  },
+  methods: {
+    increment() { this.count++; },
+    async fetchUser() { /* ... */ },
+    async fetchPosts() { /* ... */ },
+  },
+  mounted() {
+    this.fetchUser();
+    this.fetchPosts();
+  },
+  watch: {
+    count(newVal) { console.log(newVal); },
+  },
+};
+</script>
+```
+
+问题：**相关逻辑被强行拆分**到 data/computed/methods/mounted/watch 中，大型组件难以维护。
+
+### Composition API 的优势
+
+```vue
+<!-- Composition API: 相关逻辑聚合在一起 -->
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue';
+import { useUser } from '@/composables/useUser';
+import { usePosts } from '@/composables/usePosts';
+
+// 状态
+const count = ref(0);
+
+// 计算属性
+const doubleCount = computed(() => count.value * 2);
+
+// 方法
+const increment = () => count.value++;
+
+// 逻辑复用：提取为组合式函数
+const { user, fetchUser } = useUser();
+const { posts, fetchPosts } = usePosts();
+
+// 生命周期
+onMounted(() => {
+  fetchUser();
+  fetchPosts();
+});
+
+// 侦听器
+watch(count, (newVal) => console.log(newVal));
+</script>
+```
+
+优势：**按逻辑关注点组织代码**，而非按选项类型。
+
+## 响应式基础
+
+### ref - 基本类型响应式
+
+```vue
+<script setup>
+import { ref } from 'vue';
+
+// 创建响应式引用
+const count = ref(0);
+const name = ref('张三');
+const isActive = ref(false);
+
+// 访问/修改：通过 .value
+console.log(count.value); // 0
+count.value++; // 1
+
+// 模板中自动解包：直接使用 count
+</script>
+
+<template>
+  <div>{{ count }} - {{ name }}</div>
+</template>
+```
+
+### reactive - 对象响应式
+
+```vue
+<script setup>
+import { reactive } from 'vue';
+
+const state = reactive({
+  count: 0,
+  user: { name: '张三', age: 25 },
+  items: [1, 2, 3],
+});
+
+// 直接修改属性
+state.count++;
+state.user.name = '李四';
+state.items.push(4);
+
+// ⚠️ 替换整个对象会丢失响应性
+// state = { count: 1 }; // 错误！
+
+// ✅ 使用 Object.assign 或解构保持引用
+Object.assign(state, { count: 1 });
+</script>
+```
+
+### ref vs reactive 选择指南
+
+| 场景 | 推荐 |
+|------|------|
+| 基本类型 | `ref` |
+| 单个对象/数组 | `ref` (内部用 reactive) |
+| 复杂状态对象 | `reactive` |
+| 需要解构保持响应性 | `ref` + `toRefs` |
+
+> **最佳实践**：优先使用 `ref`，统一心智模型，避免响应性丢失陷阱。
+
+## 计算属性与侦听器
+
+### computed - 计算属性
+
+```vue
+<script setup>
+import { ref, computed } from 'vue';
+
+const price = ref(100);
+const quantity = ref(2);
+const discount = ref(0.9);
+
+// 只读计算属性
+const subtotal = computed(() => price.value * quantity.value);
+
+// 可写计算属性
+const finalPrice = computed({
+  get() => subtotal.value * discount.value,
+  set(newValue) {
+    discount.value = newValue / subtotal.value;
+  },
+});
+
+console.log(finalPrice.value); // 180
+finalPrice.value = 150; // 修改 discount
+</script>
+```
+
+### watch - 侦听器
+
+```vue
+<script setup>
+import { ref, watch } from 'vue';
+
+const count = ref(0);
+const user = ref({ name: '张三' });
+
+// 单个源
+watch(count, (newVal, oldVal) => {
+  console.log(`Count: ${oldVal} → ${newVal}`);
+});
+
+// 多个源
+watch([count, user], ([newCount, newUser], [oldCount, oldUser]) => {
+  console.log('Count 或 User 变化了');
+});
+
+// 深度侦听（reactive 对象默认深度）
+watch(user, (newVal) => {
+  console.log('User 深度变化:', newVal);
+}, { deep: true });
+
+// 即时执行
+watch(count, (newVal) => {
+  console.log('立即执行:', newVal);
+}, { immediate: true });
+
+// 一次性侦听
+watch(count, (newVal) => {
+  console.log('只触发一次');
+}, { once: true });
+</script>
+```
+
+### watchEffect - 自动收集依赖
+
+```vue
+<script setup>
+import { ref, watchEffect } from 'vue';
+
+const count = ref(0);
+const multiplier = ref(2);
+
+// 自动追踪 count 和 multiplier
+const stop = watchEffect(() => {
+  console.log(`计算结果: ${count.value * multiplier.value}`);
+});
+
+// 停止侦听
+// stop();
+</script>
+```
+
+## 生命周期钩子
+
+```vue
+<script setup>
+import {
+  onBeforeMount,
+  onMounted,
+  onBeforeUpdate,
+  onUpdated,
+  onBeforeUnmount,
+  onUnmounted,
+  onErrorCaptured,
+  onRenderTracked,
+  onRenderTriggered,
+} from 'vue';
+
+onBeforeMount(() => console.log('挂载前'));
+onMounted(() => console.log('挂载后 - DOM 可用'));
+
+onBeforeUpdate(() => console.log('更新前'));
+onUpdated(() => console.log('更新后'));
+
+onBeforeUnmount(() => console.log('卸载前 - 清理资源'));
+onUnmounted(() => console.log('卸载后'));
+
+// 调试钩子（仅开发环境）
+onRenderTracked(e => console.log('追踪依赖:', e.key));
+onRenderTriggered(e => console.log('触发更新:', e.key));
+
+// 错误边界
+onErrorCaptured((err, instance, info) => {
+  console.error('捕获错误:', err);
+  return false; // 阻止向上传播
+});
+</script>
+```
+
+## 组合式函数 - 逻辑复用核心
+
+### 基础模式
+
+```ts
+// composables/useCounter.ts
+import { ref, computed } from 'vue';
+
+export function useCounter(initialValue = 0) {
+  const count = ref(initialValue);
+  
+  const double = computed(() => count.value * 2);
+  
+  const increment = () => count.value++;
+  const decrement = () => count.value--;
+  const reset = () => count.value = initialValue;
+  
+  return { count, double, increment, decrement, reset };
+}
+```
+
+### 进阶：异步状态管理
+
+```ts
+// composables/useFetch.ts
+import { ref, onUnmounted } from 'vue';
+
+export function useFetch(url) {
+  const data = ref(null);
+  const loading = ref(true);
+  const error = ref(null);
+  
+  let cancelled = false;
+  
+  async function fetchData() {
+    loading.value = true;
+    error.value = null;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(response.statusText);
+      if (!cancelled) data.value = await response.json();
+    } catch (err) {
+      if (!cancelled) error.value = err;
+    } finally {
+      if (!cancelled) loading.value = false;
+    }
+  }
+  
+  fetchData();
+  
+  onUnmounted(() => { cancelled = true; });
+  
+  return { data, loading, error, refetch: fetchData };
+}
+```
+
+### 进阶：本地存储同步
+
+```ts
+// composables/useLocalStorage.ts
+import { ref, watch } from 'vue';
+
+export function useLocalStorage(key, initialValue) {
+  const storedValue = ref(initialValue);
+  
+  // 初始化
+  try {
+    const item = localStorage.getItem(key);
+    if (item) storedValue.value = JSON.parse(item);
+  } catch (e) {
+    console.warn(`Error reading ${key}:`, e);
+  }
+  
+  // 同步写入
+  watch(storedValue, (newVal) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(newVal));
+    } catch (e) {
+      console.warn(`Error setting ${key}:`, e);
+    }
+  }, { deep: true });
+  
+  return storedValue;
+}
+```
+
+### 进阶：防抖/节流
+
+```ts
+// composables/useDebounce.ts
+import { ref, watch } from 'vue';
+
+export function useDebounce(value, delay) {
+  const debouncedValue = ref(value.value);
+  
+  watch(value, (newVal) => {
+    const timer = setTimeout(() => {
+      debouncedValue.value = newVal;
+    }, delay);
+    
+    return () => clearTimeout(timer);
+  });
+  
+  return debouncedValue;
+}
+```
+
+## TypeScript 集成
+
+### 组件 Props 类型
+
+```vue
+<script setup lang="ts">
+import { PropType } from 'vue';
+
+interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+interface Props {
+  title: string;
+  count?: number;
+  user: User;
+  onAction: (id: number) => void;
+  items: string[];
+  optional?: boolean;
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  count: 0,
+  optional: false,
+});
+
+// 类型安全：props.user.name ✅
+// props.user.unknown ❌ TypeScript 报错
+</script>
+```
+
+### Emits 类型
+
+```vue
+<script setup lang="ts">
+interface Emits {
+  (e: 'update:count', value: number): void;
+  (e: 'submit', data: FormData): void;
+  (e: 'cancel'): void;
+}
+
+const emit = defineEmits<Emits>();
+
+// 类型安全
+emit('update:count', 5); // ✅
+emit('update:count', '5'); // ❌ 类型错误
+emit('unknown'); // ❌ 不存在的事件
+</script>
+```
+
+### 组合式函数类型
+
+```ts
+// composables/useUser.ts
+import { ref, Ref } from 'vue';
+
+interface User {
+  id: number;
+  name: string;
+}
+
+interface UseUserReturn {
+  user: Ref<User | null>;
+  loading: Ref<boolean>;
+  error: Ref<Error | null>;
+  fetchUser: (id: number) => Promise<void>;
+}
+
+export function useUser(): UseUserReturn {
+  const user = ref<User | null>(null);
+  const loading = ref(false);
+  const error = ref<Error | null>(null);
+  
+  const fetchUser = async (id: number) => {
+    loading.value = true;
+    try {
+      const res = await fetch(`/api/users/${id}`);
+      user.value = await res.json();
+    } catch (err) {
+      error.value = err as Error;
+    } finally {
+      loading.value = false;
+    }
+  };
+  
+  return { user, loading, error, fetchUser };
+}
+```
+
+## 组件通信
+
+### Props / Emits（父子）
+
+```vue
+<!-- Parent.vue -->
+<script setup>
+import Child from './Child.vue';
+const handleUpdate = (value: string) => console.log(value);
+</script>
+
+<template>
+  <Child :title="title" @update="handleUpdate" />
+</template>
+
+<!-- Child.vue -->
+<script setup>
+defineProps<{ title: string }>();
+defineEmits<{ update: [value: string] }>();
+</script>
+```
+
+### Provide / Inject（跨层级）
+
+```vue
+<!-- Provider.vue -->
+<script setup>
+import { provide, ref } from 'vue';
+import { ThemeKey } from '@/symbols';
+
+const theme = ref('light');
+provide(ThemeKey, { theme, toggle: () => theme.value = theme.value === 'light' ? 'dark' : 'light' });
+</script>
+
+<!-- Consumer.vue -->
+<script setup>
+import { inject } from 'vue';
+import { ThemeKey } from '@/symbols';
+
+const { theme, toggle } = inject(ThemeKey);
+</script>
+```
+
+### Template Refs
+
+```vue
+<script setup>
+import { ref, onMounted } from 'vue';
+
+const inputRef = ref<HTMLInputElement>();
+
+onMounted(() => {
+  inputRef.value?.focus();
+});
+</script>
+
+<template>
+  <input ref="inputRef" />
+</template>
+```
+
+## 常见陷阱与最佳实践
+
+### ❌ 陷阱 1：解构 reactive 丢失响应性
+
+```vue
+<script setup>
+import { reactive } from 'vue';
+
+const state = reactive({ count: 0, name: 'Vue' });
+
+// ❌ 解构丢失响应性
+const { count, name } = state;
+count++; // 不触发更新！
+
+// ✅ 使用 toRefs 保持响应性
+import { toRefs } from 'vue';
+const { count, name } = toRefs(state);
+count.value++; // ✅ 触发更新
+
+// ✅ 或直接使用 state.count
+</script>
+```
+
+### ❌ 陷阱 2：watch 侦听 ref 需要 .value
+
+```vue
+<script setup>
+import { ref, watch } from 'vue';
+
+const count = ref(0);
+
+// ❌ 直接侦听 ref 对象
+watch(count, (newVal) => {}); // newVal 是 Ref 对象！
+
+// ✅ 侦听 .value
+watch(() => count.value, (newVal) => {});
+
+// ✅ 或直接传入 ref（Vue 3.5+ 自动解包）
+watch(count, (newVal) => {});
+</script>
+```
+
+### ❌ 陷阱 3：箭头函数中 this 问题
+
+```vue
+<script setup>
+import { onMounted } from 'vue';
+
+// ❌ 箭头函数无 this
+onMounted(() => {
+  console.log(this); // undefined 或 window
+});
+
+// ✅ 普通函数或不依赖 this
+onMounted(function() {
+  // 但 setup 中通常不需要 this
+});
+</script>
+```
+
+### ✅ 最佳实践清单
+
+1. **优先 `<script setup>`** - 更少样板代码，更好 TS 推导
+2. **统一用 `ref`** - 避免 reactive 解构陷阱
+3. **提取组合式函数** - 复用逻辑，保持组件精简
+4. **类型优先** - 定义接口，获得完整 TS 支持
+5. **浅层响应性** - `shallowRef`/`shallowReactive` 优化大对象
+6. **只读保护** - `readonly` 防止意外修改
+
+## 从 Options API 迁移指南
+
+| Options API | Composition API |
+|------------|-----------------|
+| `data` | `ref` / `reactive` |
+| `computed` | `computed` |
+| `methods` | 普通函数 |
+| `watch` | `watch` / `watchEffect` |
+| `mounted` | `onMounted` |
+| `created` | `setup()` 顶层代码 |
+| `beforeDestroy` | `onBeforeUnmount` |
+| `filters` | 计算属性或方法 |
+| `mixins` | 组合式函数 |
+| `this.$refs` | `ref` + template ref |
+| `this.$emit` | `defineEmits` |
+| `this.$parent/$root` | `provide/inject` |
+
+## 总结
+
+Composition API 的核心价值：
+
+1. **逻辑复用**：组合式函数替代 Mixins/HOC
+2. **类型推导**：基于变量而非字符串，TS 支持完美
+3. **代码组织**：按功能而非选项类型组织
+4. **体积优化**：更利于 Tree-shaking
+5. **学习曲线**：更接近原生 JS 直觉
+
+---
+
+> 💡 **迁移建议**：新项目直接用 Composition API + `<script setup>` + TypeScript；老项目可渐进式迁移，Vue 3 兼容 Options API。
+
+## 下一步学习
+
+1. **Pinia 状态管理** - Composition API 风格的 Store
+2. **Vue Router 4** - 组合式导航守卫、路由元信息
+3. **组件库开发** - `defineComponent`、泛型组件、插件系统
+4. **性能优化** - `shallowRef`、`defineAsyncComponent`、虚拟列表
+5. **测试** - Vitest + Vue Test Utils 组合式函数测试

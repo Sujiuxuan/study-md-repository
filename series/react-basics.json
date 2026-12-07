@@ -1,0 +1,12 @@
+{
+  "id": "react-basics",
+  "title": "React 基础入门系列",
+  "description": "从零开始系统学习 React，掌握核心概念与最佳实践",
+  "cover": "/series/react-basics.jpg",
+  "order": ["getting-started", "hooks-deep-dive"],
+  "meta": {
+    "difficulty": "beginner",
+    "estimatedHours": 8,
+    "prerequisites": ["javascript-es6", "html-css-fundamentals"]
+  }
+}

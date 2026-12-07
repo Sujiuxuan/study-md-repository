@@ -1,0 +1,492 @@
+---
+title: "React 性能优化实战"
+slug: "performance-optimization"
+category: "frontend/react"
+tags: ["react", "performance", "optimization", "memo", "useMemo", "useCallback", "virtualization"]
+series: "react-advanced"
+order: 1
+path: "frontend-engineer"
+pathOrder: 8
+description: "React 性能优化全方位指南：memo、useMemo、useCallback、虚拟列表、代码分割、Bundle 分析等核心技巧"
+cover: "/covers/react-performance.jpg"
+author: "xunmeng"
+date: "2026-03-01"
+updated: "2026-03-28"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# React 性能优化实战
+
+性能优化不是盲目追求指标，而是**针对实际瓶颈**进行有的放矢的优化。本文从渲染原理出发，系统讲解 React 性能优化的核心手段与实战技巧。
+
+## React 渲染机制回顾
+
+理解优化前，先理解渲染流程：
+
+```
+状态变更 → 触发重渲染 → 生成新 VDOM → Diff 算法对比 → 计算最小 DOM 操作 → 更新真实 DOM
+```
+
+### 关键点
+
+1. **父组件重渲染 → 子组件必重渲染**（除非阻断）
+2. **Diff 算法 O(n) 复杂度**，同层比较，跨层级不比较
+3. **Key 的作用**：帮助 React 识别元素身份，减少不必要的销毁/创建
+
+## 核心优化手段
+
+### 1. React.memo - 阻断不必要渲染
+
+```jsx
+// 基础用法：浅比较 props
+const Button = memo(({ label, onClick }) => (
+  <button onClick={onClick}>{label}</button>
+));
+
+// 自定义比较函数
+const UserCard = memo(({ user, onAction }) => (
+  <div className="card">
+    <h3>{user.name}</h3>
+    <button onClick={onAction}>操作</button>
+  </div>
+), (prevProps, nextProps) => {
+  // 返回 true = 相等 = 不重渲染
+  return prevProps.user.id === nextProps.user.id 
+    && prevProps.onAction === nextProps.onAction;
+});
+```
+
+> **注意**：`memo` 只做**浅比较**，引用类型 props 需配合 `useMemo`/`useCallback` 稳定引用。
+
+### 2. useMemo - 缓存计算结果
+
+```jsx
+function ProductList({ products, filter, sortBy }) {
+  // 仅当依赖变化时重新计算
+  const filteredProducts = useMemo(() => {
+    console.log('Filtering...'); // 调试用
+    return products
+      .filter(p => p.name.includes(filter))
+      .sort((a, b) => sortBy === 'price' ? a.price - b.price : a.name.localeCompare(b.name));
+  }, [products, filter, sortBy]);
+
+  const totalPrice = useMemo(() => 
+    filteredProducts.reduce((sum, p) => sum + p.price, 0),
+    [filteredProducts]
+  );
+
+  return <div>{/* 渲染列表 */}</div>;
+}
+```
+
+### 3. useCallback - 稳定回调引用
+
+```jsx
+function Parent() {
+  const [count, setCount] = useState(0);
+  
+  // ❌ 每次渲染创建新函数，导致 Child 重渲染
+  // const handleClick = (id) => console.log(id);
+  
+  // ✅ 稳定引用
+  const handleClick = useCallback((id) => {
+    console.log('Item clicked:', id);
+  }, []); // 无依赖 = 永远同一函数
+  
+  // 依赖外部状态时
+  const handleSubmit = useCallback((data) => {
+    api.save(data, count); // 依赖 count
+  }, [count]);
+  
+  return <Child onClick={handleClick} count={count} />;
+}
+
+const Child = memo(({ onClick, count }) => {
+  return <button onClick={() => onClick(1)}>Count: {count}</button>;
+});
+```
+
+## 进阶优化模式
+
+### 1. 组件拆分 - 细粒度渲染控制
+
+```jsx
+// ❌ 大组件：任何状态变化触发整体重渲染
+function Dashboard({ user, notifications, settings }) {
+  return (
+    <div>
+      <Header user={user} />
+      <NotificationBell count={notifications.length} />
+      <SettingsPanel settings={settings} />
+      <MainContent />
+    </div>
+  );
+}
+
+// ✅ 拆分 + memo：各自独立渲染
+const Header = memo(({ user }) => <header>{user.name}</header>);
+const NotificationBell = memo(({ count }) => <span>{count}</span>);
+const SettingsPanel = memo(({ settings }) => <div>{/* ... */}</div>);
+
+function Dashboard({ user, notifications, settings }) {
+  return (
+    <div>
+      <Header user={user} />
+      <NotificationBell count={notifications.length} />
+      <SettingsPanel settings={settings} />
+      <MainContent />
+    </div>
+  );
+}
+```
+
+### 2. 状态下沉 - 将状态移向使用它的组件
+
+```jsx
+// ❌ 状态在顶层，输入导致整个表单重渲染
+function Form() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  
+  return (
+    <form>
+      <NameInput value={name} onChange={setName} />
+      <EmailInput value={email} onChange={setEmail} />
+      <SubmitButton />
+    </form>
+  );
+}
+
+// ✅ 状态下沉到叶子组件
+function NameInput() {
+  const [value, setValue] = useState('');
+  return <input value={value} onChange={e => setValue(e.target.value)} />;
+}
+
+function EmailInput() {
+  const [value, setValue] = useState('');
+  return <input value={value} onChange={e => setValue(e.target.value)} />;
+}
+```
+
+### 3. 使用 `useReducer` 合并相关状态
+
+```jsx
+// ❌ 多个 useState，分散更新
+function Counter() {
+  const [count, setCount] = useState(0);
+  const [step, setStep] = useState(1);
+  // 需要同步更新时容易出错
+}
+
+// ✅ useReducer 统一管理
+const initialState = { count: 0, step: 1 };
+
+function reducer(state, action) {
+  switch (action.type) {
+    case 'increment': return { ...state, count: state.count + state.step };
+    case 'setStep': return { ...state, step: action.payload };
+    default: return state;
+  }
+}
+
+function Counter() {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  // dispatch 恒稳定，可安全传给子组件
+}
+```
+
+## 列表渲染优化
+
+### 1. 正确使用 Key
+
+```jsx
+// ❌ 使用索引作为 key（列表可变时导致错误）
+{items.map((item, index) => <Item key={index} {...item} />)}
+
+// ✅ 使用稳定唯一标识
+{items.map(item => <Item key={item.id} {...item} />)}
+```
+
+### 2. 虚拟列表 - 大数据量渲染
+
+```jsx
+import { FixedSizeList as List } from 'react-window';
+
+function VirtualList({ items }) {
+  const Row = ({ index, style }) => (
+    <div style={style}>
+      <Item data={items[index]} />
+    </div>
+  );
+  
+  return (
+    <List
+      height={600}
+      itemCount={items.length}
+      itemSize={100}
+      width="100%"
+    >
+      {Row}
+    </List>
+  );
+}
+```
+
+> **推荐库**：`react-window` (轻量)、`react-virtualized` (功能全)、`@tanstack/react-virtual` (现代)
+
+### 3. 分页 / 无限滚动
+
+```jsx
+function InfiniteList() {
+  const [items, setItems] = useState([]);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const observerRef = useRef();
+  
+  const loadMore = useCallback(async () => {
+    if (loading) return;
+    setLoading(true);
+    const newItems = await fetchItems(page + 1);
+    setItems(prev => [...prev, ...newItems]);
+    setPage(p => p + 1);
+    setLoading(false);
+  }, [page, loading]);
+  
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting) loadMore();
+    });
+    if (observerRef.current) observer.observe(observerRef.current);
+    return () => observer.disconnect();
+  }, [loadMore]);
+  
+  return (
+    <div>
+      {items.map(item => <Item key={item.id} data={item} />)}
+      <div ref={observerRef}>{loading && '加载中...'}</div>
+    </div>
+  );
+}
+```
+
+## 代码分割与懒加载
+
+### 1. 路由级分割
+
+```jsx
+import { Suspense, lazy } from 'react';
+
+const HeavyPage = lazy(() => import('./HeavyPage'));
+const Settings = lazy(() => import('./Settings'));
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/heavy" element={
+        <Suspense fallback={<Spinner />}>
+          <HeavyPage />
+        </Suspense>
+      } />
+      <Route path="/settings" element={
+        <Suspense fallback={<Spinner />}>
+          <Settings />
+        </Suspense>
+      } />
+    </Routes>
+  );
+}
+```
+
+### 2. 组件级分割
+
+```jsx
+function Article({ showComments }) {
+  const CommentSection = lazy(() => import('./CommentSection'));
+  
+  return (
+    <article>
+      <Content />
+      {showComments && (
+        <Suspense fallback={<Skeleton />}>
+          <CommentSection />
+        </Suspense>
+      )}
+    </article>
+  );
+}
+```
+
+### 3. 预加载策略
+
+```jsx
+// 鼠标悬停预加载
+function LinkWithPreload({ to, children }) {
+  const ComponentRef = useRef(null);
+  
+  const preload = () => {
+    if (!ComponentRef.current) {
+      ComponentRef.current = import('./HeavyComponent');
+    }
+  };
+  
+  return (
+    <Link to={to} onMouseEnter={preload}>
+      {children}
+    </Link>
+  );
+}
+```
+
+## Bundle 分析与优化
+
+### 1. 分析工具
+
+```bash
+# 安装
+npm i -D @next/bundle-analyzer
+
+# next.config.js
+const withBundleAnalyzer = require('@next/bundle-analyzer')({
+  enabled: process.env.ANALYZE === 'true',
+});
+
+module.exports = withBundleAnalyzer({ /* config */ });
+
+# 运行
+ANALYZE=true pnpm build
+```
+
+### 2. 常见体积优化
+
+| 问题 | 解决方案 |
+|------|---------|
+| Moment.js 过大 | 迁移到 `date-fns` / `dayjs` |
+| Lodash 全量引入 | `import { debounce } from 'lodash-es'` + tree-shaking |
+| Icon 库全量 | 使用 `lucide-react` 按需引入 |
+| 重复依赖 | `pnpm dedupe` / 检查 `package.json` |
+
+### 3. 动态导入优化
+
+```jsx
+// ✅ 按需引入
+import { format } from 'date-fns';
+import { debounce } from 'lodash-es';
+import { Search, User } from 'lucide-react';
+
+// ❌ 全量引入
+import * as _ from 'lodash';
+import * as Icons from 'lucide-react';
+```
+
+## 性能分析工具
+
+### 1. React DevTools Profiler
+
+```jsx
+// 开发环境启用
+// 1. 安装 React DevTools 浏览器扩展
+// 2. 打开 Profiler 面板
+// 3. 点击记录，操作应用
+// 4. 分析火焰图、排名图
+```
+
+**关键指标**：
+- **Render Duration**：渲染耗时
+- **Why did this render?**：查看重渲染原因
+- **Flamegraph**：可视化渲染树耗时
+
+### 2. 性能标记 API
+
+```jsx
+function measureRender(Component) {
+  return function MeasuredComponent(props) {
+    performance.mark(`${Component.name}-start`);
+    const result = <Component {...props} />;
+    performance.mark(`${Component.name}-end`);
+    performance.measure(
+      Component.name,
+      `${Component.name}-start`,
+      `${Component.name}-end`
+    );
+    return result;
+  };
+}
+
+// 使用
+const MeasuredList = measureRender(List);
+```
+
+### 3. Web Vitals 监控
+
+```jsx
+// pages/_app.tsx
+import { onCLS, onFID, onLCP, onTTFB } from 'web-vitals';
+
+function sendToAnalytics(metric) {
+  // 发送到分析服务
+  console.log(metric);
+}
+
+onCLS(sendToAnalytics);
+onFID(sendToAnalytics);
+onLCP(sendToAnalytics);
+onTTFB(sendToAnalytics);
+```
+
+## 实战清单：优化前必问三问题
+
+1. **有性能问题吗？** —— 测量数据支持，而非主观感觉
+2. **瓶颈在哪里？** —— Profiler 定位具体组件
+3. **优化收益 > 维护成本？** —— 复杂代码换来的微小提升不值得
+
+## 优化优先级排序
+
+```
+P0: 算法/架构层面（虚拟列表、分页、懒加载）
+P1: 避免不必要渲染（memo、useMemo、useCallback、状态下沉）
+P2: 计算缓存（useMemo 昂贵计算）
+P3: Bundle 体积（代码分割、Tree-shaking、动态导入）
+P4: 微优化（内联函数、对象展开等）
+```
+
+## 常见误区
+
+| ❌ 误区 | ✅ 真相 |
+|--------|--------|
+| 所有组件都用 `memo` | 增加比较开销，仅用于纯展示组件 |
+| 所有回调都用 `useCallback` | 简单回调开销大于收益 |
+| `useMemo` 缓存一切 | 仅缓存昂贵计算 |
+| 追求零重渲染 | 合理重渲染无害，关注实际卡顿 |
+| 优化先行 | 先写正确代码，测量后优化 |
+
+## 总结
+
+React 性能优化核心原则：
+
+1. **理解渲染机制** → 知其然知其所以然
+2. **测量驱动优化** → 数据说话，不盲目
+3. **架构优于微调** → 虚拟列表 > useMemo
+4. **维护成本权衡** → 可读性 > 极致性能
+5. **工具辅助决策** → Profiler、Bundle Analyzer、Web Vitals
+
+---
+
+> 💡 **一句话心法**：**只优化测量出的瓶颈，用最简单的方案解决问题。**
+
+## 下一步学习
+
+1. **React 18 并发特性** - `useTransition`、`useDeferredValue`、`Suspense` 改进
+2. **服务端渲染优化** - Next.js ISR、流式渲染、边缘缓存
+3. **状态管理库性能** - Zustand/Jotai/Redux 的选择器优化
+4. **Web Workers 卸载主线程** - `partytown`、`comlink`
+
+---
+
+> **参考资源**：
+> - [React 官方性能优化文档](https://react.dev/learn/render-and-commit)
+> - [Dan Abramov: Before you memo()](https://overreacted.io/before-you-memo/)
+> - [Web.dev: Optimize React](https://web.dev/fast/#optimize-react)

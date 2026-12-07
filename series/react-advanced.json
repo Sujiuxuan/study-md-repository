@@ -1,0 +1,12 @@
+{
+  "id": "react-advanced",
+  "title": "React 进阶实战系列",
+  "description": "性能优化、架构模式、测试策略、TypeScript 集成",
+  "cover": "/series/react-advanced.jpg",
+  "order": ["performance-optimization"],
+  "meta": {
+    "difficulty": "intermediate",
+    "estimatedHours": 12,
+    "prerequisites": ["react-basics"]
+  }
+}

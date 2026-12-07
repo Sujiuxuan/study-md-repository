@@ -1,0 +1,24 @@
+{
+  "tags": [
+    { "id": "react", "label": "React", "description": "React 核心库与生态", "color": "#61dafb" },
+    { "id": "vue", "label": "Vue", "description": "Vue 3 组合式 API", "color": "#42b883" },
+    { "id": "typescript", "label": "TypeScript", "description": "静态类型系统", "color": "#3178c6" },
+    { "id": "javascript", "label": "JavaScript", "description": "ES6+ 现代语法", "color": "#f7df1e" },
+    { "id": "hooks", "label": "Hooks", "description": "React Hooks 进阶", "color": "#61dafb" },
+    { "id": "performance", "label": "性能优化", "description": "前端性能优化技巧", "color": "#ff6b6b" },
+    { "id": "css", "label": "CSS", "description": "样式布局与动画", "color": "#1572b6" },
+    { "id": "docker", "label": "Docker", "description": "容器化技术", "color": "#2496ed" },
+    { "id": "kubernetes", "label": "Kubernetes", "description": "容器编排平台", "color": "#326ce5" },
+    { "id": "devops", "label": "DevOps", "description": "持续集成与部署", "color": "#ff6b6b" },
+    { "id": "algorithms", "label": "算法", "description": "数据结构与算法", "color": "#4ecdc4" },
+    { "id": "leetcode", "label": "LeetCode", "description": "刷题技巧与模板", "color": "#f5803f" },
+    { "id": "go", "label": "Go", "description": "Go 语言开发", "color": "#00add8" },
+    { "id": "nodejs", "label": "Node.js", "description": "Node.js 后端", "color": "#339933" },
+    { "id": "database", "label": "数据库", "description": "SQL 与 NoSQL", "color": "#336791" },
+    { "id": "redis", "label": "Redis", "description": "内存数据库", "color": "#dc382d" },
+    { "id": "testing", "label": "测试", "description": "单元测试与 E2E", "color": "#c21325" },
+    { "id": "architecture", "label": "架构设计", "description": "系统架构与设计模式", "color": "#6c5ce7" },
+    { "id": "git", "label": "Git", "description": "版本控制工具", "color": "#f05032" },
+    { "id": "vscode", "label": "VS Code", "description": "代码编辑器", "color": "#007acc" }
+  ]
+}

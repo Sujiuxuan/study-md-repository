@@ -1,0 +1,26 @@
+{
+  "categories": [
+    { "id": "frontend/react", "label": "React", "description": "React 生态教程与最佳实践", "icon": "⚛️", "order": 1 },
+    { "id": "frontend/vue", "label": "Vue", "description": "Vue 3 Composition API 实战", "icon": "💚", "order": 2 },
+    { "id": "frontend/css", "label": "CSS", "description": "现代 CSS 布局与动画", "icon": "🎨", "order": 3 },
+    { "id": "frontend/javascript", "label": "JavaScript", "description": "ES6+ 核心特性与进阶", "icon": "💛", "order": 4 },
+    { "id": "frontend/typescript", "label": "TypeScript", "description": "类型系统与工程化实践", "icon": "🔷", "order": 5 },
+    { "id": "frontend/build-tools", "label": "构建工具", "description": "Vite、Webpack、Rollup 配置优化", "icon": "📦", "order": 6 },
+    { "id": "frontend/testing", "label": "测试", "description": "单元测试、E2E 测试策略", "icon": "🧪", "order": 7 },
+    { "id": "backend/nodejs", "label": "Node.js", "description": "Node.js 后端开发实战", "icon": "🟢", "order": 10 },
+    { "id": "backend/go", "label": "Go", "description": "Go 语言微服务开发", "icon": "🐹", "order": 11 },
+    { "id": "backend/python", "label": "Python", "description": "Python 后端与数据处理", "icon": "🐍", "order": 12 },
+    { "id": "backend/database", "label": "数据库", "description": "MySQL、PostgreSQL、Redis 实战", "icon": "🗄️", "order": 13 },
+    { "id": "backend/architecture", "label": "架构设计", "description": "微服务、DDD、分布式系统", "icon": "🏗️", "order": 14 },
+    { "id": "devops/docker", "label": "Docker", "description": "容器化部署与最佳实践", "icon": "🐳", "order": 20 },
+    { "id": "devops/kubernetes", "label": "Kubernetes", "description": "K8s 集群管理与运维", "icon": "☸️", "order": 21 },
+    { "id": "devops/ci-cd", "label": "CI/CD", "description": "GitHub Actions、GitLab CI、ArgoCD", "icon": "🔄", "order": 22 },
+    { "id": "devops/linux", "label": "Linux", "description": "系统运维、Shell 脚本、性能调优", "icon": "🐧", "order": 23 },
+    { "id": "algorithms/data-structures", "label": "数据结构", "description": "栈、队列、树、图、堆", "icon": "📊", "order": 30 },
+    { "id": "algorithms/leetcode", "label": "LeetCode", "description": "算法题分类精讲与模板", "icon": "💻", "order": 31 },
+    { "id": "algorithms/system-design", "label": "系统设计", "description": "高并发、高可用架构设计", "icon": "🏛️", "order": 32 },
+    { "id": "tools/git", "label": "Git", "description": "版本控制、工作流、协作规范", "icon": "📝", "order": 40 },
+    { "id": "tools/vscode", "label": "VS Code", "description": "编辑器配置、插件推荐、调试技巧", "icon": "💙", "order": 41 },
+    { "id": "tools/productivity", "label": "效率工具", "description": "终端、笔记、自动化脚本", "icon": "⚡", "order": 42 }
+  ]
+}

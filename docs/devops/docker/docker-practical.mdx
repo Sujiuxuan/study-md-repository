@@ -1,0 +1,563 @@
+---
+title: "Docker 从入门到实战"
+slug: "docker-practical"
+category: "devops/docker"
+tags: ["docker", "container", "devops", "dockerfile", "compose"]
+series: "devops-fundamentals"
+order: 1
+path: "backend-engineer"
+pathOrder: 3
+description: "Docker 核心概念、Dockerfile 最佳实践、多阶段构建、Compose 编排、生产环境部署全流程实战指南"
+cover: "/covers/docker-practical.jpg"
+author: "xunmeng"
+date: "2026-01-10"
+updated: "2026-03-05"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# Docker 从入门到实战
+
+Docker 彻底改变了应用的构建、分发和运行方式。本文从核心概念入手，通过实战案例掌握 Docker 全链路技能。
+
+## 核心概念
+
+### 三大核心组件
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        Docker 架构                           │
+├─────────────────────────────────────────────────────────────┤
+│                                                              │
+│   ┌──────────┐     Build/Pull      ┌──────────────┐         │
+│   │  Client  │ ──────────────────> │  Docker Hub  │         │
+│   │  (CLI)   │                     │  (Registry)  │         │
+│   └──────────┘                     └──────────────┘         │
+│        │                                    │                │
+│        │ Build/Push                         │ Pull           │
+│        ▼                                    ▼                │
+│   ┌──────────────────────────────────────────────────┐       │
+│   │              Docker Daemon                       │       │
+│   │  ┌─────────┐  ┌─────────┐  ┌─────────────────┐  │       │
+│   │  │ Images  │  │Containers│  │   Networks      │  │       │
+│   │  │         │  │         │  │   Volumes       │  │       │
+│   │  └─────────┘  └─────────┘  └─────────────────┘  │       │
+│   └──────────────────────────────────────────────────┘       │
+│                                                              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+| 概念 | 说明 | 类比 |
+|------|------|------|
+| **Image（镜像）** | 只读模板，包含应用代码、运行时、依赖 | 类的定义 / 安装包 |
+| **Container（容器）** | 镜像的运行实例，可读写层 | 类的实例 / 运行中的进程 |
+| **Registry（仓库）** | 存储镜像的服务 | Maven Central / npm Registry |
+
+### 镜像分层存储
+
+```bash
+# 查看镜像层
+docker history nginx:latest
+
+# 输出示例：
+# IMAGE          CREATED      SIZE      COMMENT
+# abc123         2 weeks ago  188MB     CMD ["nginx", "-g", "daemon off;"]
+# def456         2 weeks ago  0B        EXPOSE 80
+# ghi789         2 weeks ago  23MB      RUN apt-get update && apt-get install -y nginx
+# ...
+```
+
+- **联合文件系统**：每层只读，容器启动时添加可写层
+- **Copy-on-Write**：修改文件时复制到可写层
+- **层缓存**：构建时复用未变更的层
+
+## Dockerfile 最佳实践
+
+### 基础结构
+
+```dockerfile
+# 1. 基础镜像（尽量小、官方维护）
+FROM node:20-alpine AS base
+
+# 2. 元数据标签
+LABEL maintainer="xunmeng <hello@xunmeng.dev>"
+LABEL description="React App Production Image"
+LABEL version="1.0.0"
+
+# 3. 设置工作目录
+WORKDIR /app
+
+# 4. 安装系统依赖（合并 RUN，减少层）
+RUN apk add --no-cache \
+    dumb-init \
+    && rm -rf /var/cache/apk/*
+
+# 5. 复制依赖文件（优先缓存）
+COPY package*.json ./
+
+# 6. 安装依赤（生产环境只装生产依赖）
+RUN npm ci --only=production \
+    && npm cache clean --force
+
+# 7. 复制应用代码
+COPY . .
+
+# 8. 构建应用
+RUN npm run build
+
+# 9. 创建非 root 用户（安全）
+RUN addgroup -g 1001 -S nodejs \
+    && adduser -S nextjs -u 1001
+
+# 10. 更改文件所有权
+RUN chown -R nextjs:nodejs /app
+USER nextjs
+
+# 11. 暴露端口
+EXPOSE 3000
+
+# 12. 健康检查
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
+
+# 13. 入口点（使用 dumb-init 处理信号）
+ENTRYPOINT ["dumb-init", "--"]
+
+# 14. 默认命令
+CMD ["node", "server.js"]
+```
+
+### 关键优化原则
+
+| 原则 | 说明 | 示例 |
+|------|------|------|
+| **多阶段构建** | 分离构建环境和运行环境 | 见下文 |
+| **层缓存利用** | 变动少的指令前置 | 先 COPY package.json 再 COPY 源码 |
+| **合并 RUN** | 减少镜像层数 | `RUN cmd1 && cmd2` |
+| **清理缓存** | 减小镜像体积 | `apt-get clean && rm -rf /var/cache/apt/*` |
+| **使用 .dockerignore** | 排除不必要文件 | 见下文 |
+| **最小基础镜像** | Alpine / Distroless | `node:20-alpine` vs `node:20` (900MB vs 120MB) |
+
+### .dockerignore
+
+```gitignore
+# 依赖与构建产物
+node_modules
+dist
+build
+*.log
+
+# Git 与 CI
+.git
+.gitignore
+.github
+
+# IDE 与 OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# 文档与测试
+README.md
+docs
+tests
+*.test.ts
+*.spec.ts
+
+# 环境配置
+.env
+.env.local
+.env.*.local
+
+# Docker 自身
+Dockerfile
+docker-compose.yml
+.dockerignore
+```
+
+## 多阶段构建
+
+### 经典三阶段模式
+
+```dockerfile
+# ==================== 阶段 1: 构建环境 ====================
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# 安装构建依赖（如 node-gyp 需要的 python、make）
+RUN apk add --no-cache python3 make g++
+
+COPY package*.json ./
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+# ==================== 阶段 2: 生产依赖 ====================
+FROM node:20-alpine AS deps
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci --only=production && npm cache clean --force
+
+# ==================== 阶段 3: 运行时 ====================
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+# 仅复制运行必需文件
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/package.json ./
+
+# 非 root 用户
+RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
+USER nextjs
+
+EXPOSE 3000
+CMD ["node", "dist/index.js"]
+```
+
+### 构建参数灵活控制
+
+```dockerfile
+# 构建时传参：docker build --target builder --build-arg NODE_ENV=development .
+ARG NODE_ENV=production
+ENV NODE_ENV=${NODE_ENV}
+
+# 条件安装开发依赖
+RUN if [ "$NODE_ENV" = "development" ]; then npm ci; else npm ci --only=production; fi
+```
+
+## Docker Compose 编排
+
+### 开发环境 compose.yml
+
+```yaml
+# compose.yml
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      target: builder  # 使用构建阶段，包含热重载工具
+      args:
+        NODE_ENV: development
+    ports:
+      - "3000:3000"
+      - "9229:9229"  # Node.js 调试端口
+    volumes:
+      - .:/app
+      - /app/node_modules  # 匿名卷保护容器内 node_modules
+    environment:
+      - NODE_ENV=development
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/myapp
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: npm run dev
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=myapp
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # 可选：邮件测试
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: myapp-network
+```
+
+### 生产环境 compose.prod.yml
+
+```yaml
+# compose.prod.yml
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      target: runner
+    image: myapp:latest
+    deploy:
+      replicas: 3
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://postgres:${DB_PASSWORD}@db:5432/myapp
+    secrets:
+      - db_password
+    networks:
+      - frontend
+      - backend
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_DB=myapp
+      - POSTGRES_PASSWORD_FILE=/run/secrets/db_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    secrets:
+      - db_password
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - app
+    networks:
+      - frontend
+
+networks:
+  frontend:
+  backend:
+
+volumes:
+  postgres_data:
+
+secrets:
+  db_password:
+    external: true  # 由 docker secret create 创建
+```
+
+## 生产环境最佳实践
+
+### 1. 安全加固
+
+```dockerfile
+# 使用非 root 用户
+USER 1001:1001
+
+# 只读根文件系统
+# docker run --read-only --tmpfs /run --tmpfs /tmp ...
+
+# 丢弃不需要的能力
+# docker run --cap-drop ALL --cap-add NET_BIND_SERVICE ...
+
+# 使用 Distroless 镜像（无 shell、无包管理器）
+# FROM gcr.io/distroless/nodejs20-debian12
+```
+
+### 2. 资源限制
+
+```yaml
+# docker-compose.yml 或 Kubernetes resources
+deploy:
+  resources:
+    limits:
+      cpus: '1.0'
+      memory: 1G
+    reservations:
+      cpus: '0.5'
+      memory: 512M
+```
+
+### 3. 日志驱动
+
+```yaml
+services:
+  app:
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+        labels: "service_name,environment"
+```
+
+### 4. 多架构构建
+
+```bash
+# 创建 builder 实例
+docker buildx create --name multiarch --use
+
+# 构建多架构镜像并推送
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t myregistry.com/myapp:latest \
+  --push .
+```
+
+## 常用命令速查
+
+### 镜像管理
+```bash
+# 构建
+docker build -t myapp:1.0.0 .
+docker build -t myapp:latest --target runner .
+
+# 列出/删除
+docker images
+docker rmi myapp:1.0.0
+docker image prune -a  # 清理未使用镜像
+
+# 标记/推送
+docker tag myapp:1.0.0 registry.com/myapp:1.0.0
+docker push registry.com/myapp:1.0.0
+
+# 导入/导出
+docker save myapp:1.0.0 > myapp.tar
+docker load < myapp.tar
+```
+
+### 容器管理
+```bash
+# 运行
+docker run -d --name myapp -p 3000:3000 myapp:latest
+docker run -it --rm alpine sh  # 交互式临时容器
+
+# 列出/停止/删除
+docker ps -a
+docker stop myapp
+docker rm myapp
+docker container prune  # 清理停止容器
+
+# 日志/进入/执行
+docker logs -f myapp
+docker exec -it myapp sh
+docker exec myapp npm run migrate
+
+# 资源监控
+docker stats myapp
+docker top myapp
+```
+
+### 网络与存储
+```bash
+# 网络
+docker network create mynet
+docker network ls
+docker network inspect mynet
+
+# 卷
+docker volume create mydata
+docker volume ls
+docker volume inspect mydata
+docker run -v mydata:/data myapp
+
+# 绑定挂载
+docker run -v $(pwd):/app myapp
+```
+
+## 故障排查
+
+### 容器启动失败
+```bash
+# 1. 查看日志
+docker logs myapp
+
+# 2. 交互式调试
+docker run -it --entrypoint sh myapp:latest
+
+# 3. 检查健康检查
+docker inspect myapp | grep -A 10 Health
+```
+
+### 镜像过大
+```bash
+# 分析层大小
+docker history --no-trunc myapp:latest
+
+# 使用 dive 工具可视化
+docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock wagoodman/dive myapp:latest
+```
+
+### 端口冲突
+```bash
+# 查看端口占用
+netstat -tulpn | grep :3000
+lsof -i :3000
+
+# 修改映射端口
+docker run -p 3001:3000 myapp
+```
+
+## 总结
+
+Docker 核心技能清单：
+
+- [ ] 编写优化的 Dockerfile（多阶段、层缓存、安全）
+- [ ] 编排开发/生产环境（Compose、健康检查、资源限制）
+- [ ] 掌握常用命令（构建、运行、调试、清理）
+- [ ] 理解镜像分层、联合文件系统、Copy-on-Write
+- [ ] 生产环境实践（非 root、只读、资源限制、多架构）
+- [ ] CI/CD 集成（Buildx、镜像扫描、签名验证）
+
+---
+
+> 💡 **核心原则**：**构建快、镜像小、运行安全**。每条 Dockerfile 指令都要问自己：这层必要吗？能合并吗？能缓存吗？
+
+## 下一步学习
+
+1. **Kubernetes 核心概念与实战** - 容器编排、服务发现、自动扩缩容
+2. **Docker 安全最佳实践** - 镜像扫描、运行时安全、供应链安全
+3. **容器监控与日志** - Prometheus、Grafana、ELK/EFK 栈
+4. **Service Mesh** - Istio/Linkerd 微服务治理
+5. **GitOps** - ArgoCD/Flux 持续部署

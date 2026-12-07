@@ -1,0 +1,15 @@
+{
+  "authors": [
+    {
+      "id": "xunmeng",
+      "name": "寻梦人",
+      "avatar": "/authors/xunmeng.jpg",
+      "bio": "全栈工程师，热爱技术分享，专注于前端、后端、DevOps、算法等领域的系统化学习与实战",
+      "links": {
+        "github": "https://github.com/xunmeng",
+        "twitter": "https://twitter.com/xunmeng",
+        "website": "https://xunmeng.dev"
+      }
+    }
+  ]
+}

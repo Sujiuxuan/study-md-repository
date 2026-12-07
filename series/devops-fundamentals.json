@@ -1,0 +1,12 @@
+{
+  "id": "devops-fundamentals",
+  "title": "DevOps 基础设施实战",
+  "description": "Docker、Kubernetes、CI/CD、监控告警全链路实战",
+  "cover": "/series/devops-fundamentals.jpg",
+  "order": ["docker-practical", "kubernetes-fundamentals"],
+  "meta": {
+    "difficulty": "intermediate",
+    "estimatedHours": 20,
+    "prerequisites": ["linux-basics", "network-basics"]
+  }
+}

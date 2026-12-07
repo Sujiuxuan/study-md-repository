@@ -1,0 +1,487 @@
+---
+title: "TypeScript 类型体操进阶"
+slug: "typescript-advanced-types"
+category: "frontend/typescript"
+tags: ["typescript", "types", "advanced", "generics", "conditional-types", "mapped-types"]
+series: "typescript-mastery"
+order: 2
+description: "掌握 TypeScript 高级类型系统：条件类型、映射类型、模板字面量类型、递归类型等类型级编程技巧"
+cover: "/covers/typescript-advanced.jpg"
+author: "xunmeng"
+date: "2026-02-15"
+updated: "2026-03-10"
+draft: false
+toc: true
+math: false
+mermaid: true
+---
+
+# TypeScript 类型体操进阶
+
+TypeScript 的类型系统是图灵完备的，可以在类型层面进行复杂的计算和推导。本文深入讲解高级类型技巧，助你构建类型安全的应用。
+
+## 条件类型
+
+### 基础语法
+
+```ts
+type IsString<T> = T extends string ? true : false;
+
+type A = IsString<'hello'>; // true
+type B = IsString<123>;     // false
+```
+
+### 分发条件类型
+
+当泛型是联合类型时，条件类型会**分发**到每个成员：
+
+```ts
+type ToArray<T> = T extends any ? T[] : never;
+
+type Result = ToArray<string | number>;
+// 等价于：ToArray<string> | ToArray<number>
+// 即：string[] | number[]
+```
+
+### 实用工具类型
+
+```ts
+// 排除类型
+type Exclude<T, U> = T extends U ? never : T;
+type NonString = Exclude<string | number | boolean, string>; // number | boolean
+
+// 提取类型
+type Extract<T, U> = T extends U ? T : never;
+type OnlyString = Extract<string | number | boolean, string>; // string
+
+// 非空类型
+type NonNullable<T> = T extends null | undefined ? never : T;
+type NonNull = NonNullable<string | null | undefined>; // string
+
+// 参数类型
+type Parameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never;
+
+// 返回类型
+type ReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : never;
+
+// 实例类型
+type InstanceType<T extends new (...args: any) => any> = T extends new (...args: any) => infer R ? R : never;
+
+// This 参数类型
+type ThisParameterType<T> = T extends (this: infer I, ...args: any[]) => any ? I : never;
+```
+
+## infer 关键字 - 类型推导
+
+`infer` 在条件类型中用于**提取**并**命名**类型片段：
+
+```ts
+// 获取数组元素类型
+type ElementType<T> = T extends (infer E)[] ? E : never;
+type Arr = ElementType<string[]>; // string
+
+// 获取 Promise 解析类型
+type PromiseValue<T> = T extends Promise<infer V> ? V : never;
+type Val = PromiseValue<Promise<number>>; // number
+
+// 获取函数第一个参数类型
+type FirstArg<T> = T extends (first: infer F, ...args: any[]) => any ? F : never;
+type Fn = (x: string, y: number) => void;
+type First = FirstArg<Fn>; // string
+
+// 获取对象属性类型
+type PropType<T, K extends keyof T> = T extends Record<K, infer V> ? V : never;
+type User = { name: string; age: number };
+type NameType = PropType<User, 'name'>; // string
+```
+
+## 映射类型
+
+### 基础映射
+
+```ts
+// 将所有属性设为只读
+type Readonly<T> = { readonly [K in keyof T]: T[K] };
+
+// 将所有属性设为可选
+type Partial<T> = { [K in keyof T]?: T[K] };
+
+// 将所有属性设为必选
+type Required<T> = { [K in keyof T]-?: T[K] };
+
+// 选择属性
+type Pick<T, K extends keyof T> = { [P in K]: T[P] };
+
+// 排除属性
+type Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;
+```
+
+### 键重映射
+
+```ts
+// 添加前缀
+type AddPrefix<T, P extends string> = {
+  [K in keyof T as `${P}${Capitalize<string & K>}`]: T[K]
+};
+
+type User = { name: string; age: number };
+type PrefixedUser = AddPrefix<User, 'user_'>;
+// { user_Name: string; user_Age: number }
+
+// 过滤属性
+type FilterKeys<T, Condition> = {
+  [K in keyof T as T[K] extends Condition ? K : never]: T[K]
+};
+
+type OnlyStrings = FilterKeys<User, string>; // { name: string }
+
+// 转换键名
+type SnakeCase<T> = {
+  [K in keyof T as Snakify<K>]: T[K]
+};
+
+type Snakify<S extends string> = S extends `${infer F}${infer R}`
+  ? `${Lowercase<F>}${Snakify<R>}`
+  : '';
+
+type Camel = { userName: string; userAge: number };
+type Snake = SnakeCase<Camel>; // { user_name: string; user_age: number }
+```
+
+## 模板字面量类型
+
+TypeScript 4.1+ 支持在类型层面操作字符串：
+
+```ts
+// 基础用法
+type Greeting = `Hello, ${string}!`;
+
+// 事件名生成
+type EventName<T extends string> = `on${Capitalize<T>}`;
+type ClickEvent = EventName<'click'>; // 'onClick'
+type ChangeEvent = EventName<'change'>; // 'onChange'
+
+// CSS 属性
+type CSSProperty = `margin${'' | 'Top' | 'Right' | 'Bottom' | 'Left'}`;
+type MarginProps = CSSProperty; // 'margin' | 'marginTop' | ...
+
+// 数据库字段
+type DBColumn<T extends string> = `${T}_id` | `${T}_created_at` | `${T}_updated_at`;
+type UserColumns = DBColumn<'user'>;
+// 'user_id' | 'user_created_at' | 'user_updated_at'
+
+// 路由参数
+type RouteParams<T extends string> = T extends `${string}:${infer Param}/${infer Rest}`
+  ? Param | RouteParams<Rest>
+  : T extends `${string}:${infer Param}`
+    ? Param
+    : never;
+
+type Params = RouteParams<'/user/:id/post/:postId'>; // 'id' | 'postId'
+```
+
+### 字符串操作工具
+
+```ts
+type CamelToSnake<S extends string> = S extends `${infer F}${infer R}`
+  ? `${Lowercase<F>}${CamelToSnake<R>}`
+  : '';
+
+type SnakeToCamel<S extends string> = S extends `${infer F}_${infer R}`
+  ? `${Capitalize<F>}${SnakeToCamel<R>}`
+  : S;
+
+type KeysToCamel<T> = {
+  [K in keyof T as SnakeToCamel<string & K>]: T[K]
+};
+
+type SnakeObj = { user_name: string; user_age: number };
+type CamelObj = KeysToCamel<SnakeObj>; // { userName: string; userAge: number }
+```
+
+## 递归类型与类型级编程
+
+### 递归类型示例
+
+```ts
+// 深度只读
+type DeepReadonly<T> = {
+  readonly [K in keyof T]: T[K] extends object ? DeepReadonly<T[K]> : T[K]
+};
+
+type Nested = { user: { profile: { name: string } } };
+type ReadonlyNested = DeepReadonly<Nested>;
+// { readonly user: { readonly profile: { readonly name: string } } }
+
+// 路径类型
+type Paths<T> = T extends object
+  ? { [K in keyof T]: K extends string
+      ? T[K] extends object
+        ? `${K}.${Paths<T[K]>}`
+        : K
+      : never }[keyof T]
+  : never;
+
+type UserPaths = Paths<{ user: { name: string; address: { city: string } } }>;
+// 'user' | 'user.name' | 'user.address' | 'user.address.city'
+
+// 路径值类型
+type PathValue<T, P extends string> = P extends `${infer K}.${infer Rest}`
+  ? K extends keyof T
+    ? PathValue<T[K], Rest>
+    : never
+  : P extends keyof T
+    ? T[P]
+    : never;
+
+type UserName = PathValue<{ user: { name: string } }, 'user.name'>; // string
+```
+
+### 元组递归
+
+```ts
+// 反转元组
+type Reverse<T extends any[]> = T extends [...infer Rest, infer Last]
+  ? [Last, ...Reverse<Rest>]
+  : [];
+
+type Reversed = Reverse<[1, 2, 3, 4]>; // [4, 3, 2, 1]
+
+// 元组转联合
+type TupleToUnion<T extends any[]> = T[number];
+
+// 联合转元组（有序）
+type UnionToTuple<U> = 
+  (U extends any ? (u: U) => void : never) extends (u: infer I) => void
+    ? [...UnionToTuple<Exclude<U, I>>, I]
+    : [];
+
+// 获取联合类型最后一个
+type LastOf<U> = UnionToTuple<U>[UnionToTuple<U>['length'] extends infer L ? L extends number ? L : never : never];
+```
+
+## 高级模式实战
+
+### 1. 类型安全的事件发射器
+
+```ts
+type EventMap = {
+  click: { x: number; y: number };
+  change: { value: string };
+  submit: { data: FormData };
+};
+
+type EventHandler<T> = (payload: T) => void;
+
+class TypedEmitter<E extends Record<string, any>> {
+  private handlers: Map<string, Set<Function>> = new Map();
+  
+  on<K extends keyof E>(event: K, handler: EventHandler<E[K]>) {
+    if (!this.handlers.has(event)) this.handlers.set(event, new Set());
+    this.handlers.get(event)!.add(handler);
+  }
+  
+  off<K extends keyof E>(event: K, handler: EventHandler<E[K]>) {
+    this.handlers.get(event)?.delete(handler);
+  }
+  
+  emit<K extends keyof E>(event: K, payload: E[K]) {
+    this.handlers.get(event)?.forEach(h => h(payload));
+  }
+}
+
+const emitter = new TypedEmitter<EventMap>();
+emitter.on('click', ({ x, y }) => console.log(x, y)); // 类型安全
+emitter.emit('click', { x: 100, y: 200 });
+```
+
+### 2. 类型安全的 API 客户端
+
+```ts
+interface ApiEndpoints {
+  '/users': { GET: { query: { page: number }; response: User[] } };
+  '/users/:id': { GET: { params: { id: string }; response: User } };
+  '/posts': { POST: { body: CreatePostDto; response: Post } };
+}
+
+type EndpointMethod<E, M extends keyof E> = E[M];
+
+type RequestConfig<E, M extends keyof E> = EndpointMethod<E, M> extends { 
+  query?: infer Q; 
+  params?: infer P; 
+  body?: infer B 
+} ? { query?: Q; params?: P; body?: B } : {};
+
+async function request<E, M extends keyof E>(
+  endpoint: M,
+  method: keyof E[M],
+  config: RequestConfig<E, M>
+): Promise<E[M][keyof E[M]]['response']> {
+  // 实现...
+}
+
+// 使用：完全类型安全
+const users = await request('/users', 'GET', { query: { page: 1 } }); // User[]
+const user = await request('/users/:id', 'GET', { params: { id: '123' } }); // User
+const post = await request('/posts', 'POST', { body: { title: 'Hello' } }); // Post
+```
+
+### 3. 深度不可变状态
+
+```ts
+type Immutable<T> = T extends Function
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: Immutable<T[K]> }
+    : T;
+
+interface State {
+  user: { profile: { settings: { theme: string } } };
+  posts: Array<{ title: string; tags: string[] }>;
+}
+
+type ImmutableState = Immutable<State>;
+// 所有层级都是 readonly
+```
+
+### 4. 品牌类型（Nominal Typing）
+
+```ts
+type Brand<T, B> = T & { __brand: B };
+
+type UserId = Brand<string, 'UserId'>;
+type PostId = Brand<string, 'PostId'>;
+
+function getUser(id: UserId) { /* ... */ }
+function getPost(id: PostId) { /* ... */ }
+
+const userId = '123' as UserId;
+const postId = '456' as PostId;
+
+getUser(userId); // ✅
+getUser(postId); // ❌ 类型错误：PostId 不是 UserId
+getUser('123');  // ❌ string 不是 UserId
+```
+
+## 类型体操实用技巧
+
+### 1. 类型守卫生成
+
+```ts
+type IsNever<T> = [T] extends [never] ? true : false;
+type IsAny<T> = 0 extends (1 & T) ? true : false;
+type IsUnknown<T> = IsAny<T> extends true ? false : unknown extends T ? true : false;
+
+type IsTuple<T> = T extends readonly any[] ? number extends T['length'] ? false : true : false;
+```
+
+### 2. 严格的对象键检查
+
+```ts
+// 禁止多余属性
+type Exact<T, Shape> = T extends Shape 
+  ? Exclude<keyof T, keyof Shape> extends never 
+    ? T 
+    : never 
+  : never;
+
+type UserShape = { name: string; age: number };
+type ValidUser = Exact<{ name: 'John'; age: 30 }, UserShape>; // ✅
+type InvalidUser = Exact<{ name: 'John'; age: 30; extra: true }, UserShape>; // ❌ never
+```
+
+### 3. 函数重载类型
+
+```ts
+type Overload<
+  T extends ((...args: any[]) => any)[],
+  Args extends any[] = []
+> = T extends [(...args: infer A) => infer R, ...infer Rest]
+  ? Args extends A
+    ? R
+    : Overload<Rest, Args>
+  : never;
+
+type StringOrNumber = Overload<[
+  (x: string) => string,
+  (x: number) => number
+]>;
+// (x: string) => string | (x: number) => number
+```
+
+## 最佳实践与性能
+
+### 避免过度类型体操
+
+```ts
+// ❌ 过度复杂：难以维护、IDE 变慢
+type CrazyType<T> = /* 50 行嵌套条件类型 */;
+
+// ✅ 适度使用：清晰、可维护、IDE 友好
+type ApiResponse<T> = 
+  | { success: true; data: T }
+  | { success: false; error: string };
+```
+
+### 类型缓存与复用
+
+```ts
+// 定义基础类型别名
+type UserBase = { id: string; name: string; email: string };
+type UserWithPosts = UserBase & { posts: Post[] };
+type UserWithProfile = UserBase & { profile: Profile };
+
+// 而非重复展开
+```
+
+### 编译性能优化
+
+| 做法 | 影响 |
+|------|------|
+| 避免巨大联合类型 | 减少类型实例化 |
+| 少用递归类型 | 避免栈溢出、编译慢 |
+| 优先 `interface` 扩展 | 更好的缓存、声明合并 |
+| 导出类型而非值 | `export type` 而非 `export` |
+
+## 总结：类型体操能力图谱
+
+```
+基础
+├── 泛型约束
+├── 索引类型
+├── 映射类型
+├── 条件类型
+└── infer 推导
+
+进阶
+├── 模板字面量类型
+├── 递归类型
+├── 分发条件类型
+├── 类型守卫
+└── 品牌类型
+
+实战
+├── API 类型安全
+├── 状态管理类型
+├── 事件系统类型
+├── 表单验证类型
+└── 组件库类型
+```
+
+---
+
+> 💡 **核心原则**：**类型服务于代码，而非炫技**。适度的类型体操提升安全性与开发体验，过度则增加维护成本。
+
+## 下一步学习
+
+1. **TypeScript 配置最佳实践** - `tsconfig.json` 严格模式、路径映射、增量编译
+2. **类型测试** - `tsd`、`expect-type` 编写类型单元测试
+3. **库类型定义** - `.d.ts` 编写、模块扩展、声明合并
+4. **性能分析** - `tsc --extendedDiagnostics`、类型实例化追踪
+5. **生态工具** - `ts-reset`、`type-fest`、`utility-types`
+
+---
+
+> **推荐练习**：
+> - [Type Challenges](https://github.com/type-challenges/type-challenges) - 从入门到地狱级类型题
+> - [TypeScript 类型体操](https://github.com/type-challenges/type-challenges/blob/main/README.zh-CN.md) - 中文题解
